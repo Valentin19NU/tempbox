@@ -1,0 +1,1607 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpotLive Lyrics • ListenBrainz & Paroles</title>
+    <!-- Chargement de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chargement des icônes Phosphor -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <!-- Polices Inter et Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ["Inter", "sans-serif"],
+                        display: ["Plus Jakarta Sans", "sans-serif"]
+                    },
+                    colors: {
+                        spotify: "#1DB954",
+                        listenbrainz: "#EB743B"
+                    }
+                }
+            }
+        };
+    </script>
+
+    <style>
+        body {
+            background-color: #09090b;
+            color: #fafafa;
+            overflow-x: hidden;
+        }
+
+        /* Arrière-plan dynamique flouté */
+        #dynamic-bg {
+            position: fixed;
+            inset: -10%;
+            width: 120%;
+            height: 120%;
+            background-size: cover;
+            background-position: center;
+            filter: blur(85px) saturate(180%) brightness(0.4);
+            transition: background-image 1.2s ease-in-out, opacity 1s ease;
+            z-index: -2;
+            transform: scale(1.1);
+        }
+
+        .bg-overlay {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at 30% 20%, rgba(18, 18, 22, 0.35) 0%, rgba(9, 9, 11, 0.9) 100%);
+            z-index: -1;
+        }
+
+        /* Égaliseur animé */
+        @keyframes eq-bounce {
+            0%, 100% { height: 4px; }
+            50% { height: 14px; }
+        }
+        .eq-bar {
+            width: 3px;
+            border-radius: 99px;
+            background-color: #1DB954;
+            animation: eq-bounce 0.9s ease-in-out infinite;
+        }
+        .eq-bar:nth-child(2) { animation-delay: 0.2s; }
+        .eq-bar:nth-child(3) { animation-delay: 0.4s; }
+        .eq-bar:nth-child(4) { animation-delay: 0.15s; }
+
+        /* Fenêtre de paroles avec dégradé haut/bas */
+        .lyrics-viewport {
+            mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+        }
+        .lyrics-viewport::-webkit-scrollbar {
+            width: 6px;
+        }
+        .lyrics-viewport::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 9999px;
+        }
+
+        /* Lignes de paroles */
+        .lyric-line {
+            transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+            transform-origin: left center;
+            cursor: pointer;
+        }
+        .lyric-line.past {
+            color: rgba(255, 255, 255, 0.38);
+            filter: blur(0.3px);
+        }
+        .lyric-line.future {
+            color: rgba(255, 255, 255, 0.48);
+        }
+        .lyric-line.active {
+            color: #ffffff;
+            transform: scale(1.03);
+            text-shadow: 0 0 28px rgba(255, 255, 255, 0.35);
+            font-weight: 800;
+        }
+        .lyric-line:hover {
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        /* Panneaux glassmorphism */
+        .glass-panel {
+            background: rgba(24, 24, 27, 0.58);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            transition: all 0.25s ease;
+        }
+        .glass-card:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.14);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-spotify/30 selection:text-white">
+
+    <!-- Arrière-plan dynamique -->
+    <div id="dynamic-bg" style="background-image: url('https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=1000&q=80');"></div>
+    <div class="bg-overlay"></div>
+
+    <!-- Conteneur de notifications Toast -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-[90vw]"></div>
+
+    <!-- Barre de navigation supérieure -->
+    <header class="w-full border-b border-white/10 bg-black/35 backdrop-blur-xl sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Logo -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-spotify to-emerald-700 flex items-center justify-center shadow-lg shadow-spotify/20">
+                    <i class="ph-fill ph-spotify-logo text-white text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-display font-bold text-base sm:text-lg tracking-tight leading-none">
+                        SpotLive <span class="text-spotify">Lyrics</span>
+                    </h1>
+                    <p class="text-[11px] text-zinc-400 mt-0.5 hidden sm:block">ListenBrainz Public API • Sans Premium</p>
+                </div>
+            </div>
+
+            <!-- Contrôles du lecteur (visibles en session) -->
+            <div id="header-controls" class="hidden items-center gap-2 sm:gap-3">
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs sm:text-sm">
+                    <span id="connection-dot" class="w-2 h-2 rounded-full bg-spotify animate-pulse"></span>
+                    <span id="connected-user-label" class="font-medium text-zinc-200 max-w-[110px] sm:max-w-[180px] truncate">Utilisateur</span>
+                </div>
+
+                <button type="button" id="btn-force-refresh" onclick="handleManualRefresh()" title="Actualiser maintenant"
+                    class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition active:scale-95">
+                    <i id="refresh-icon" class="ph ph-arrows-clockwise text-lg"></i>
+                </button>
+
+                <button type="button" id="btn-open-settings" onclick="openSettingsModal()" title="Paramètres du compte"
+                    class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 transition active:scale-95">
+                    <i class="ph ph-gear text-base"></i>
+                    <span class="hidden md:inline">Compte</span>
+                </button>
+
+                <button type="button" id="btn-header-logout" onclick="handleLogout()" title="Déconnexion"
+                    class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-xs sm:text-sm font-semibold text-red-300 transition active:scale-95">
+                    <i class="ph ph-sign-out text-base"></i>
+                    <span class="hidden sm:inline">Déconnexion</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- CONTENU PRINCIPAL -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col">
+
+        <!-- VUE 1 : ÉCRAN DE CONNEXION LISTENBRAINZ -->
+        <section id="login-view" class="my-auto max-w-lg w-full mx-auto">
+            <div class="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl">
+                <div class="flex items-center justify-center gap-3 mb-6">
+                    <div class="w-14 h-14 rounded-2xl bg-spotify/15 border border-spotify/30 flex items-center justify-center text-spotify">
+                        <i class="ph-fill ph-headphones text-3xl"></i>
+                    </div>
+                </div>
+
+                <div class="text-center mb-7">
+                    <h2 class="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                        Suivre mon écoute
+                    </h2>
+                    <p class="text-sm text-zinc-400 mt-2 leading-relaxed">
+                        Affichez vos musiques Spotify en direct via <strong>ListenBrainz</strong> (100 % gratuit, sans Spotify Premium) avec les paroles synchronisées.
+                    </p>
+                </div>
+
+                <form id="login-form" onsubmit="handleConnectSubmit(event)" class="space-y-4">
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="input-username" class="block text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                                Pseudo ListenBrainz
+                            </label>
+                            <button type="button" id="toggle-api-help" onclick="toggleHelpBox()" class="text-xs text-spotify hover:underline flex items-center gap-1">
+                                <i class="ph ph-question"></i> Comment relier Spotify ?
+                            </button>
+                        </div>
+                        <div class="relative">
+                            <i class="ph ph-user absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-lg"></i>
+                            <input type="text" id="input-username" required autocomplete="username" placeholder="Ex : votre_pseudo"
+                                class="w-full pl-10 pr-4 py-3.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-spotify focus:ring-1 focus:ring-spotify transition text-sm">
+                        </div>
+                    </div>
+
+                    <!-- Encart explicatif -->
+                    <div id="api-help-box" class="hidden rounded-2xl bg-white/5 border border-white/10 p-4 text-xs text-zinc-300 space-y-2 leading-relaxed">
+                        <p class="font-semibold text-white flex items-center gap-1.5">
+                            <i class="ph-fill ph-info text-spotify"></i> Relier votre compte Spotify gratuit à ListenBrainz :
+                        </p>
+                        <ol class="list-decimal list-inside space-y-1 text-zinc-400">
+                            <li>Créez un compte gratuit sur <a href="https://listenbrainz.org" target="_blank" rel="noopener" class="text-spotify font-medium underline">listenbrainz.org</a>.</li>
+                            <li>Dans les paramètres ListenBrainz (<em>Music Services</em>), connectez votre compte <strong>Spotify</strong>.</li>
+                            <li>Saisissez votre pseudo ListenBrainz ci-dessus et cliquez sur <strong>Suivre l'écoute</strong>.</li>
+                        </ol>
+                    </div>
+
+                    <!-- Bannière d'erreur / statut visible -->
+                    <div id="login-error" class="hidden rounded-xl bg-red-500/15 border border-red-500/30 p-3 text-xs text-red-200 flex items-start gap-2">
+                        <i class="ph-fill ph-warning-circle text-base shrink-0 text-red-400 mt-0.5"></i>
+                        <span id="login-error-text">Erreur de connexion.</span>
+                    </div>
+
+                    <button type="submit" id="btn-submit-login" onclick="handleConnectSubmit(event)"
+                        class="w-full py-3.5 px-5 rounded-xl bg-spotify hover:bg-[#1ed760] text-black font-bold text-sm shadow-lg shadow-spotify/25 transition flex items-center justify-center gap-2 active:scale-[0.99]">
+                        <i class="ph-fill ph-play-circle text-xl"></i>
+                        <span>Suivre l'écoute</span>
+                    </button>
+                </form>
+
+                <!-- Séparateur -->
+                <div class="relative my-6">
+                    <div class="absolute inset-0 flex items-center">
+                        <div class="w-full border-t border-white/10"></div>
+                    </div>
+                    <div class="relative flex justify-center text-xs">
+                        <span class="px-3 bg-[#141417] text-zinc-400 rounded-full">Tester immédiatement</span>
+                    </div>
+                </div>
+
+                <!-- Bouton Mode Démo -->
+                <button type="button" id="btn-start-demo" onclick="startDemoMode()"
+                    class="w-full py-3.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white font-semibold text-sm transition flex items-center justify-center gap-2 active:scale-[0.99]">
+                    <i class="ph-fill ph-sparkle text-spotify text-xl"></i>
+                    <span>Mode Démo (Paroles synchronisées)</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- VUE 2 : LECTEUR & PAROLES EN DIRECT -->
+        <section id="player-view" class="hidden flex-1 flex flex-col gap-5">
+
+            <!-- Bannière d'erreur / information réseau persistante si besoin -->
+            <div id="player-status-banner" class="hidden rounded-2xl bg-red-500/15 border border-red-500/30 p-3.5 sm:px-5 flex items-center justify-between gap-3 text-xs sm:text-sm text-red-200">
+                <div class="flex items-center gap-2.5">
+                    <i class="ph-fill ph-warning-circle text-lg text-red-400 shrink-0"></i>
+                    <span id="player-status-banner-text">Message d'état</span>
+                </div>
+                <button type="button" onclick="hidePlayerBanner()" class="p-1 rounded-lg hover:bg-white/10 text-red-200">
+                    <i class="ph ph-x"></i>
+                </button>
+            </div>
+
+            <!-- Barre d'outils Mode Démo -->
+            <div id="demo-banner" class="hidden glass-panel rounded-2xl p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 border-spotify/30 bg-spotify/10">
+                <div class="flex items-center gap-2.5 text-xs sm:text-sm">
+                    <span class="px-2.5 py-0.5 rounded-full bg-spotify text-black font-bold text-[11px] uppercase tracking-wider">Mode Démo</span>
+                    <span class="text-zinc-200">Simulation d'écoute avec paroles synchronisées en temps réel.</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="btn-demo-next" onclick="nextDemoTrack()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+                        <i class="ph-fill ph-skip-forward"></i> Morceau suivant
+                    </button>
+                    <button type="button" id="btn-exit-demo" onclick="handleLogout()" class="px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 text-zinc-300 text-xs font-medium transition">
+                        Quitter la démo
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grille Principale : Carte Morceau + Paroles -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+                <!-- COLONNE GAUCHE : MORCEAU EN COURS & HISTORIQUE -->
+                <div class="lg:col-span-5 flex flex-col gap-6">
+
+                    <!-- Carte Lecture Actuelle -->
+                    <div class="glass-panel rounded-3xl p-5 sm:p-6 shadow-2xl">
+                        <!-- Badge En cours / Dernière écoute -->
+                        <div class="flex items-center justify-between gap-2 mb-5">
+                            <div id="status-badge-live" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-spotify/15 border border-spotify/30 text-spotify text-xs font-bold tracking-wide">
+                                <span class="flex items-end gap-0.5 h-3.5">
+                                    <span class="eq-bar"></span>
+                                    <span class="eq-bar"></span>
+                                    <span class="eq-bar"></span>
+                                    <span class="eq-bar"></span>
+                                </span>
+                                <span>EN COURS</span>
+                            </div>
+
+                            <div id="status-badge-recent" class="hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                                <i class="ph ph-clock-counter-clockwise text-sm"></i>
+                                <span id="last-played-time">Dernière écoute</span>
+                            </div>
+
+                            <a id="track-spotify-link" href="https://open.spotify.com" target="_blank" rel="noopener" title="Ouvrir sur Spotify"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-spotify/20 text-zinc-300 hover:text-spotify text-xs font-medium transition">
+                                <i class="ph-fill ph-spotify-logo text-base"></i>
+                                <span class="hidden sm:inline">Spotify</span>
+                                <i class="ph ph-arrow-up-right text-sm"></i>
+                            </a>
+                        </div>
+
+                        <!-- Pochette d'album -->
+                        <div class="relative aspect-square w-full max-w-[320px] mx-auto rounded-2xl overflow-hidden shadow-2xl border border-white/10 bg-zinc-900 group">
+                            <img id="track-artwork"
+                                src="https://placehold.co/600x600/18181b/52525b?text=SpotLive"
+                                alt="Pochette d'album"
+                                onerror="this.onerror=null;this.src='https://placehold.co/600x600/18181b/a1a1aa?text=Pochette';"
+                                class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
+                        </div>
+
+                        <!-- Métadonnées du titre -->
+                        <div class="mt-6 text-center sm:text-left">
+                            <h2 id="track-title" class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight line-clamp-2">
+                                En attente d'un morceau...
+                            </h2>
+                            <p id="track-artist" class="text-base sm:text-lg font-semibold text-spotify mt-1.5 truncate">
+                                Artiste
+                            </p>
+                            <p id="track-album" class="text-xs sm:text-sm text-zinc-400 mt-1 flex items-center justify-center sm:justify-start gap-1.5 truncate">
+                                <i class="ph ph-disc text-zinc-500"></i>
+                                <span>Album</span>
+                            </p>
+                        </div>
+
+                        <!-- Barre de progression -->
+                        <div id="progress-wrapper" class="mt-5 pt-4 border-t border-white/10">
+                            <div class="flex items-center justify-between text-[11px] font-mono text-zinc-400 mb-1.5">
+                                <span id="time-elapsed">0:00</span>
+                                <span id="sync-status-label" class="text-zinc-500">ListenBrainz</span>
+                                <span id="time-duration">0:00</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                                <div id="progress-bar-fill" class="h-full bg-spotify rounded-full transition-all duration-150" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Historique local de la session -->
+                    <div class="glass-panel rounded-3xl p-5 shadow-xl">
+                        <div class="flex items-center justify-between mb-3.5">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+                                <i class="ph ph-playlist text-base text-spotify"></i>
+                                <span>Historique de session</span>
+                            </h3>
+                            <span id="polling-indicator" class="text-[11px] text-zinc-500">Actu. auto 4.5s</span>
+                        </div>
+                        <div id="recent-tracks-list" class="space-y-2">
+                            <p class="text-xs text-zinc-500 py-2">Les morceaux écoutés apparaîtront ici.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- COLONNE DROITE : PAROLES EN DIRECT -->
+                <div class="lg:col-span-7 glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col h-[68vh] min-h-[460px] max-h-[820px]">
+
+                    <!-- En-tête du panneau de paroles -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                        <div class="flex items-center gap-2.5">
+                            <i class="ph-fill ph-microphone-stage text-spotify text-xl"></i>
+                            <h3 class="font-display font-bold text-base sm:text-lg text-white">Paroles</h3>
+                            <span id="lyrics-type-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 text-zinc-300">
+                                En attente
+                            </span>
+                        </div>
+
+                        <!-- Contrôles des paroles -->
+                        <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                            <!-- Décalage synchro LRC -->
+                            <div id="sync-controls" class="hidden items-center bg-black/40 border border-white/10 rounded-xl p-1 text-xs">
+                                <button type="button" id="btn-offset-minus" onclick="adjustSyncOffset(-0.5)" title="Reculer les paroles (-0.5s)" class="px-2 py-1 hover:bg-white/10 rounded-lg text-zinc-300 hover:text-white font-mono transition">-0.5s</button>
+                                <span id="offset-display" class="px-2 font-mono text-[11px] text-spotify font-semibold">0.0s</span>
+                                <button type="button" id="btn-offset-plus" onclick="adjustSyncOffset(0.5)" title="Avancer les paroles (+0.5s)" class="px-2 py-1 hover:bg-white/10 rounded-lg text-zinc-300 hover:text-white font-mono transition">+0.5s</button>
+                                <button type="button" id="btn-offset-reset" onclick="resetSyncOffset()" title="Réinitialiser" class="px-1.5 py-1 hover:bg-white/10 rounded-lg text-zinc-400 hover:text-white text-[11px] transition">Reset</button>
+                            </div>
+
+                            <!-- Taille du texte -->
+                            <div class="flex items-center bg-black/40 border border-white/10 rounded-xl p-1">
+                                <button type="button" id="btn-font-decrease" onclick="changeFontSize(-1)" title="Réduire le texte" class="p-1.5 hover:bg-white/10 rounded-lg text-zinc-300 hover:text-white transition">
+                                    <i class="ph ph-text-aa text-sm"></i>
+                                </button>
+                                <button type="button" id="btn-font-increase" onclick="changeFontSize(1)" title="Agrandir le texte" class="p-1.5 hover:bg-white/10 rounded-lg text-zinc-300 hover:text-white transition">
+                                    <i class="ph-bold ph-text-aa text-base"></i>
+                                </button>
+                            </div>
+
+                            <!-- Auto-scroll / Recentrer -->
+                            <button type="button" id="btn-toggle-autoscroll" onclick="toggleAutoScroll()" title="Défilement automatique" class="p-2 rounded-xl bg-spotify/20 border border-spotify/40 text-spotify transition flex items-center gap-1">
+                                <i class="ph-fill ph-arrows-down-up text-base"></i>
+                                <span id="recenter-label" class="hidden text-[11px] font-semibold pr-0.5">Recentrer</span>
+                            </button>
+
+                            <!-- Copier les paroles -->
+                            <button type="button" id="btn-copy-lyrics" onclick="copyLyricsToClipboard()" title="Copier les paroles" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition active:scale-95">
+                                <i class="ph ph-copy text-base"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Zone d'affichage des paroles -->
+                    <div id="lyrics-container" class="lyrics-viewport flex-1 overflow-y-auto py-8 px-2 sm:px-4 space-y-5 text-xl sm:text-2xl font-bold leading-snug select-text">
+                        <div class="h-full flex flex-col items-center justify-center text-center text-zinc-400 gap-3">
+                            <i class="ph ph-music-notes text-3xl text-zinc-500"></i>
+                            <p class="text-sm font-normal">Les paroles apparaîtront dès qu'un morceau sera détecté.</p>
+                        </div>
+                    </div>
+
+                    <!-- Pied du panneau paroles -->
+                    <div class="pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-zinc-400">
+                        <span id="lyrics-source-info">Source : LRCLIB & Lyrics.ovh</span>
+                        <span class="hidden sm:inline">Cliquez sur une ligne synchronisée pour caler le temps</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Modale de gestion du compte -->
+    <div id="settings-modal" onclick="handleModalBackdropClick(event)" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl max-w-md w-full p-6 shadow-2xl border border-white/15">
+            <div class="flex items-center justify-between mb-5">
+                <h3 class="font-display font-bold text-lg text-white flex items-center gap-2">
+                    <i class="ph-fill ph-headphones text-spotify text-xl"></i>
+                    <span>Paramètres du compte</span>
+                </h3>
+                <button type="button" id="btn-close-settings" onclick="closeSettingsModal()" class="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white">
+                    <i class="ph ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 text-sm">
+                <div class="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-1">
+                    <p class="text-xs text-zinc-400">Session active</p>
+                    <p id="modal-username" class="font-bold text-white text-base">-</p>
+                    <p id="modal-mode" class="text-xs text-spotify">ListenBrainz Public API</p>
+                </div>
+
+                <div class="flex flex-col gap-2.5 pt-2">
+                    <button type="button" id="btn-switch-account" onclick="switchAccount()" class="w-full py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold transition flex items-center justify-center gap-2">
+                        <i class="ph ph-user-switch"></i>
+                        <span>Changer de pseudo</span>
+                    </button>
+                    <button type="button" id="btn-logout" onclick="handleLogout()" class="w-full py-3 px-4 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 font-semibold transition flex items-center justify-center gap-2">
+                        <i class="ph ph-sign-out"></i>
+                        <span>Déconnexion</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        "use strict";
+
+        // =========================================================================
+        // CONFIGURATION & ÉTAT GLOBAL
+        // =========================================================================
+        const LISTENBRAINZ_API_BASE = "https://api.listenbrainz.org/1/user";
+        const POLL_INTERVAL_MS = 4500;
+
+        const state = {
+            username: "",
+            isDemo: false,
+            demoIndex: 0,
+            pollIntervalId: null,
+            clockIntervalId: null,
+            currentTrackKey: null,
+            isPlayingNow: false,
+            lastKnownProgressMs: 0,
+            lastProgressSyncMs: 0,
+            trackDurationMs: 0,
+            syncOffsetSec: 0,
+            parsedLrc: [],
+            plainLyrics: "",
+            activeLineIndex: -1,
+            autoScroll: true,
+            userManuallyScrolled: false,
+            fontSizeLevel: 1,
+            sessionHistory: [],
+            isIdleState: false
+        };
+
+        // Morceaux de démonstration avec paroles LRC réalistes intégrées en secours + recherche LRCLIB
+        const DEMO_TRACKS = [
+            {
+                id: "demo-blinding-lights",
+                name: "Blinding Lights",
+                artist: "The Weeknd",
+                album: "After Hours",
+                artwork: "https://i.scdn.co/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36",
+                spotifyUrl: "https://open.spotify.com/track/0VjIjW4GlUZ98V3V6cm2ze",
+                durationMs: 200040,
+                initialProgressMs: 26000,
+                fallbackLrc: `[00:27.20] I've been tryna call
+[00:30.10] I've been on my own for long enough
+[00:32.90] Maybe you can show me how to love, maybe
+[00:38.40] I'm going through withdrawals
+[00:41.20] You don't even have to do too much
+[00:44.00] You can turn me on with just a touch, baby
+[00:49.50] I look around and Sin City's cold and empty
+[00:55.10] No one's around to judge me
+[00:57.90] I can't see clearly when you're gone
+[01:01.00] I said, ooh, I'm blinded by the lights
+[01:06.50] No, I can't sleep until I feel your touch
+[01:12.10] I said, ooh, I'm drowning in the night
+[01:17.60] Oh, when I'm like this, you're the one I trust`
+            },
+            {
+                id: "demo-get-lucky",
+                name: "Get Lucky",
+                artist: "Daft Punk",
+                album: "Random Access Memories",
+                artwork: "https://i.scdn.co/image/ab67616d0000b2739b9b36b0e22870b9f542d937",
+                spotifyUrl: "https://open.spotify.com/track/2Foc5Q5lmNgyUPwWhLhG6f",
+                durationMs: 248000,
+                initialProgressMs: 32000,
+                fallbackLrc: `[00:32.50] Like the legend of the phoenix
+[00:36.40] All ends with beginnings
+[00:40.30] What keeps the planet spinning
+[00:44.20] The force from the beginning
+[00:48.50] We've come too far to give up who we are
+[00:56.20] So let's raise the bar and our cups to the stars
+[01:04.10] She's up all night 'til the sun
+[01:08.00] I'm up all night to get some
+[01:11.90] She's up all night for good fun
+[01:15.80] I'm up all night to get lucky`
+            },
+            {
+                id: "demo-formidable",
+                name: "Formidable",
+                artist: "Stromae",
+                album: "Racine Carrée",
+                artwork: "https://i.scdn.co/image/ab67616d0000b273ab580fab750cc9baf0d52b5c",
+                spotifyUrl: "https://open.spotify.com/track/2g401c8h81H3s4T6X7U29N",
+                durationMs: 213506,
+                initialProgressMs: 18000,
+                fallbackLrc: `[00:18.50] Formidable, formidable
+[00:23.10] Tu étais formidable, j'étais fort minable
+[00:28.00] Nous étions formidables
+[00:32.40] Formidable
+[00:36.80] Tu étais formidable, j'étais fort minable
+[00:41.60] Nous étions formidables
+[00:46.20] Oh bébé, oups, mademoiselle
+[00:49.50] J'vais pas vous draguez, promis juré`
+            }
+        ];
+
+        // =========================================================================
+        // UTILITAIRES SÉCURISÉS
+        // =========================================================================
+        function byId(id) {
+            return document.getElementById(id);
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement("div");
+            div.textContent = String(str || "");
+            return div.innerHTML;
+        }
+
+        function formatSeconds(sec) {
+            if (!sec || isNaN(sec) || sec < 0) return "0:00";
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${m}:${s < 10 ? "0" : ""}${s}`;
+        }
+
+        function cleanTrackTitle(title) {
+            return String(title || "")
+                .replace(/\s*\([^)]*(remaster|live|version|edit|feat|ft\.|radio|mono|stereo|deluxe|bonus)[^)]*\)/gi, "")
+                .replace(/\s*\[[^\]]*(remaster|live|version|edit|feat|ft\.|radio|deluxe|bonus)[^\]]*\]/gi, "")
+                .replace(/\s+-\s+(remaster|live|single|radio|edit|version|mono|stereo).*$/gi, "")
+                .trim();
+        }
+
+        function showToast(message, type = "info") {
+            const container = byId("toast-container");
+            if (!container) return;
+
+            const colors = {
+                success: "bg-emerald-950/90 border-spotify/50 text-emerald-100",
+                error: "bg-red-950/90 border-red-500/50 text-red-100",
+                info: "bg-zinc-900/90 border-white/15 text-zinc-100"
+            };
+            const icons = {
+                success: "ph-fill ph-check-circle text-spotify",
+                error: "ph-fill ph-warning-circle text-red-400",
+                info: "ph-fill ph-info text-spotify"
+            };
+
+            const toast = document.createElement("div");
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl text-xs sm:text-sm font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i class="${icons[type] || icons.info} text-lg shrink-0"></i><span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = "0";
+                toast.style.transform = "translateY(8px)";
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function showLoginError(msg) {
+            const box = byId("login-error");
+            const txt = byId("login-error-text");
+            if (txt) txt.textContent = msg;
+            if (box) box.classList.remove("hidden");
+        }
+
+        function hideLoginError() {
+            const box = byId("login-error");
+            if (box) box.classList.add("hidden");
+        }
+
+        function showPlayerBanner(msg) {
+            const banner = byId("player-status-banner");
+            const txt = byId("player-status-banner-text");
+            if (txt) txt.textContent = msg;
+            if (banner) banner.classList.remove("hidden");
+        }
+
+        function hidePlayerBanner() {
+            const banner = byId("player-status-banner");
+            if (banner) banner.classList.add("hidden");
+        }
+
+        function parseLRC(lrcText) {
+            if (!lrcText) return [];
+            const lines = lrcText.split("\n");
+            const result = [];
+            const timeRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+
+            for (const line of lines) {
+                const matches = [...line.matchAll(timeRegex)];
+                const text = line.replace(timeRegex, "").trim();
+                if (matches.length > 0 && text.length > 0) {
+                    for (const match of matches) {
+                        const minutes = parseInt(match[1], 10);
+                        const seconds = parseInt(match[2], 10);
+                        const msStr = (match[3] || "0").padEnd(3, "0");
+                        const milliseconds = parseInt(msStr, 10);
+                        const totalSeconds = minutes * 60 + seconds + milliseconds / 1000;
+                        result.push({ time: totalSeconds, text });
+                    }
+                }
+            }
+            return result.sort((a, b) => a.time - b.time);
+        }
+
+        // =========================================================================
+        // API LISTENBRAINZ (PLAYING-NOW + FALLBACK DERNIÈRE ÉCOUTE)
+        // =========================================================================
+        function normalizeListenBrainzEntry(entry, isPlayingNow) {
+            const meta = entry?.track_metadata || {};
+            const addInfo = meta.additional_info || {};
+
+            const title = String(meta.track_name || addInfo.track_name || "Titre inconnu").trim();
+            let artist = String(meta.artist_name || "").trim();
+            if (!artist && Array.isArray(addInfo.artist_names) && addInfo.artist_names.length > 0) {
+                artist = addInfo.artist_names.join(", ").trim();
+            }
+            if (!artist) artist = "Artiste inconnu";
+
+            const album = String(meta.release_name || addInfo.release_name || "Album inconnu").trim();
+
+            let durationMs = 0;
+            if (typeof addInfo.duration_ms === "number" && addInfo.duration_ms > 0) {
+                durationMs = Math.round(addInfo.duration_ms);
+            } else if (typeof addInfo.duration === "number" && addInfo.duration > 0) {
+                durationMs = Math.round(addInfo.duration * 1000);
+            }
+
+            let progressMs = 0;
+            if (isPlayingNow && typeof entry.listened_at === "number" && entry.listened_at > 0) {
+                const elapsedMs = Math.max(0, Date.now() - entry.listened_at * 1000);
+                progressMs = durationMs > 0 ? Math.min(elapsedMs, durationMs) : elapsedMs;
+            }
+
+            let spotifyUrl = `https://open.spotify.com/search/${encodeURIComponent(`${title} ${artist}`)}`;
+            const candidateUrls = [
+                addInfo.spotify_id,
+                addInfo.origin_url,
+                ...(Array.isArray(addInfo.external_urls) ? addInfo.external_urls : [])
+            ].filter(Boolean);
+
+            for (const cand of candidateUrls) {
+                const str = String(cand);
+                const match = str.match(/open\.spotify\.com\/track\/([a-zA-Z0-9]+)/) || str.match(/spotify:track:([a-zA-Z0-9]+)/);
+                if (match && match[1]) {
+                    spotifyUrl = `https://open.spotify.com/track/${match[1]}`;
+                    break;
+                }
+                if (str.startsWith("https://open.spotify.com/")) {
+                    spotifyUrl = str;
+                    break;
+                }
+            }
+
+            let artwork = "https://placehold.co/600x600/18181b/71717a?text=ListenBrainz";
+            const releaseMbid = addInfo.release_mbid || meta.mbid_mapping?.release_mbid;
+            if (releaseMbid) {
+                artwork = `https://coverartarchive.org/release/${encodeURIComponent(releaseMbid)}/front-500`;
+            }
+
+            const trackKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+
+            return {
+                trackKey,
+                isPlayingNow,
+                title,
+                artist,
+                album,
+                artwork,
+                spotifyUrl,
+                durationMs,
+                progressMs,
+                listenedAt: entry.listened_at || null
+            };
+        }
+
+        async function fetchListenBrainzActivity(username) {
+            const cleanUser = encodeURIComponent(username.trim());
+            const playingNowUrl = `${LISTENBRAINZ_API_BASE}/${cleanUser}/playing-now`;
+
+            const resNow = await fetch(playingNowUrl, {
+                headers: { Accept: "application/json" }
+            });
+
+            if (resNow.status === 404) {
+                return { status: "not_found", message: `Utilisateur ListenBrainz "${username.trim()}" introuvable (404).` };
+            }
+            if (resNow.status === 429) {
+                return { status: "rate_limited", message: "Trop de requêtes vers ListenBrainz (429). Nouvelle tentative automatique." };
+            }
+            if (!resNow.ok) {
+                return { status: "error", message: `Erreur serveur ListenBrainz (${resNow.status}).` };
+            }
+
+            const dataNow = await resNow.json();
+            const payloadNow = dataNow?.payload || {};
+            const listensNow = Array.isArray(payloadNow.listens) ? payloadNow.listens : [];
+
+            if (payloadNow.playing_now && listensNow.length > 0) {
+                return {
+                    status: "ok",
+                    track: normalizeListenBrainzEntry(listensNow[0], true)
+                };
+            }
+
+            // Fallback : récupérer la dernière écoute enregistrée si rien n'est en cours
+            const recentUrl = `${LISTENBRAINZ_API_BASE}/${cleanUser}/listens?count=1`;
+            const resRecent = await fetch(recentUrl, {
+                headers: { Accept: "application/json" }
+            });
+
+            if (resRecent.ok) {
+                const dataRecent = await resRecent.json();
+                const listensRecent = dataRecent?.payload?.listens || [];
+                if (listensRecent.length > 0) {
+                    return {
+                        status: "ok",
+                        track: normalizeListenBrainzEntry(listensRecent[0], false)
+                    };
+                }
+            }
+
+            return { status: "empty" };
+        }
+
+        // =========================================================================
+        // RÉCUPÉRATION DES PAROLES (LRCLIB + FALLBACK LYRICS.OVH)
+        // =========================================================================
+        async function fetchLyricsForTrack(artist, title, album = "", durationSec = 0) {
+            const cleanTitle = cleanTrackTitle(title);
+            const cleanArtist = artist.split(",")[0].trim();
+            const roundedDuration = durationSec > 0 ? Math.round(durationSec) : 0;
+
+            // 1. LRCLIB /api/get
+            try {
+                const params = new URLSearchParams({
+                    artist_name: cleanArtist,
+                    track_name: cleanTitle
+                });
+                if (album && album !== "Album inconnu") params.set("album_name", album);
+                if (roundedDuration > 0) params.set("duration", String(roundedDuration));
+
+                const resGet = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
+                if (resGet.ok) {
+                    const data = await resGet.json();
+                    if (data && (data.syncedLyrics || data.plainLyrics)) {
+                        return {
+                            syncedLyrics: data.syncedLyrics || null,
+                            plainLyrics: data.plainLyrics || null,
+                            source: "LRCLIB"
+                        };
+                    }
+                }
+            } catch (err) {
+                console.warn("LRCLIB /api/get erreur:", err);
+            }
+
+            // 2. LRCLIB /api/search?q=...
+            try {
+                const q = `${cleanArtist} ${cleanTitle}`.trim();
+                const resSearch = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+                if (resSearch.ok) {
+                    const results = await resSearch.json();
+                    if (Array.isArray(results) && results.length > 0) {
+                        const match = results.find(r => r.syncedLyrics) || results.find(r => r.plainLyrics);
+                        if (match) {
+                            return {
+                                syncedLyrics: match.syncedLyrics || null,
+                                plainLyrics: match.plainLyrics || null,
+                                source: "LRCLIB"
+                            };
+                        }
+                    }
+                }
+            } catch (err) {
+                console.warn("LRCLIB /api/search erreur:", err);
+            }
+
+            // 3. Fallback Lyrics.ovh
+            try {
+                const resOvh = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(cleanArtist)}/${encodeURIComponent(cleanTitle)}`);
+                if (resOvh.ok) {
+                    const dataOvh = await resOvh.json();
+                    if (dataOvh && dataOvh.lyrics) {
+                        return {
+                            syncedLyrics: null,
+                            plainLyrics: dataOvh.lyrics.trim(),
+                            source: "Lyrics.ovh"
+                        };
+                    }
+                }
+            } catch (err) {
+                console.warn("Lyrics.ovh erreur:", err);
+            }
+
+            return null;
+        }
+
+        // =========================================================================
+        // RENDU DES PAROLES & SYNCHRONISATION TEMPS RÉEL
+        // =========================================================================
+        function renderLyricsView(lyricsData) {
+            state.parsedLrc = [];
+            state.plainLyrics = "";
+            state.activeLineIndex = -1;
+            state.userManuallyScrolled = false;
+
+            const badge = byId("lyrics-type-badge");
+            const syncControls = byId("sync-controls");
+            const sourceInfo = byId("lyrics-source-info");
+            const container = byId("lyrics-container");
+            if (!container) return;
+
+            if (!lyricsData) {
+                if (badge) {
+                    badge.textContent = "Introuvables";
+                    badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-800 text-zinc-400";
+                }
+                if (syncControls) {
+                    syncControls.classList.add("hidden");
+                    syncControls.classList.remove("flex");
+                }
+                if (sourceInfo) sourceInfo.textContent = "Aucune parole trouvée sur LRCLIB / Lyrics.ovh";
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center text-zinc-400 gap-3 px-4">
+                        <i class="ph ph-music-notes-simple text-4xl text-zinc-600"></i>
+                        <p class="text-base font-semibold text-zinc-300">Paroles non disponibles</p>
+                        <p class="text-xs font-normal text-zinc-500 max-w-sm">Ce titre est peut-être instrumental ou absent des bases LRCLIB et Lyrics.ovh.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            if (sourceInfo) sourceInfo.textContent = `Source : ${lyricsData.source}`;
+
+            if (lyricsData.syncedLyrics) {
+                const parsed = parseLRC(lyricsData.syncedLyrics);
+                if (parsed.length > 0) {
+                    state.parsedLrc = parsed;
+                    state.plainLyrics = parsed.map(l => l.text).join("\n");
+
+                    if (badge) {
+                        badge.textContent = "Synchronisées • LRC";
+                        badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-spotify/20 text-spotify border border-spotify/30";
+                    }
+                    if (syncControls) {
+                        syncControls.classList.remove("hidden");
+                        syncControls.classList.add("flex");
+                    }
+
+                    container.innerHTML = parsed.map((line, idx) => `
+                        <p data-line-index="${idx}" data-time="${line.time}" onclick="seekToLyricLine(${line.time})" class="lyric-line future py-1 rounded-lg">
+                            ${escapeHtml(line.text)}
+                        </p>
+                    `).join("");
+
+                    updatePlaybackAndLyrics(true);
+                    return;
+                }
+            }
+
+            if (lyricsData.plainLyrics) {
+                state.plainLyrics = lyricsData.plainLyrics;
+                if (badge) {
+                    badge.textContent = "Paroles complètes";
+                    badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 text-zinc-200";
+                }
+                if (syncControls) {
+                    syncControls.classList.add("hidden");
+                    syncControls.classList.remove("flex");
+                }
+
+                const lines = lyricsData.plainLyrics.split("\n");
+                container.innerHTML = lines.map(line => {
+                    const trimmed = line.trim();
+                    if (!trimmed) return `<div class="h-3"></div>`;
+                    return `<p class="text-zinc-100/90 hover:text-white transition leading-relaxed">${escapeHtml(trimmed)}</p>`;
+                }).join("");
+                container.scrollTop = 0;
+            }
+        }
+
+        function seekToLyricLine(targetTime) {
+            const sec = Number(targetTime);
+            if (isNaN(sec)) return;
+            state.lastKnownProgressMs = sec * 1000;
+            state.lastProgressSyncMs = Date.now();
+            state.syncOffsetSec = 0;
+            updateOffsetDisplay();
+            state.autoScroll = true;
+            state.userManuallyScrolled = false;
+            updateAutoScrollButtonUI();
+            updatePlaybackAndLyrics(true);
+            showToast(`Calé sur ${formatSeconds(sec)}`, "info");
+        }
+
+        function pushToSessionHistory(track) {
+            if (!track || !track.trackKey) return;
+            const existingIdx = state.sessionHistory.findIndex(t => t.trackKey === track.trackKey);
+            if (existingIdx !== -1) {
+                state.sessionHistory.splice(existingIdx, 1);
+            }
+            state.sessionHistory.unshift({
+                trackKey: track.trackKey,
+                title: track.title,
+                artist: track.artist,
+                artwork: track.artwork,
+                spotifyUrl: track.spotifyUrl
+            });
+            state.sessionHistory = state.sessionHistory.slice(0, 6);
+            renderSessionHistory();
+        }
+
+        function renderSessionHistory() {
+            const listEl = byId("recent-tracks-list");
+            if (!listEl) return;
+
+            const list = state.sessionHistory.slice(1, 6);
+            if (list.length === 0) {
+                listEl.innerHTML = `<p class="text-xs text-zinc-500 py-2">Les morceaux suivants de votre session apparaîtront ici.</p>`;
+                return;
+            }
+
+            listEl.innerHTML = list.map(item => `
+                <a href="${escapeHtml(item.spotifyUrl)}" target="_blank" rel="noopener" class="glass-card rounded-2xl p-2.5 flex items-center gap-3 group">
+                    <img src="${escapeHtml(item.artwork)}" alt="${escapeHtml(item.title)}"
+                        onerror="this.onerror=null;this.src='https://placehold.co/120x120/18181b/71717a?text=♪';"
+                        class="w-11 h-11 rounded-xl object-cover bg-zinc-800 shrink-0">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold text-zinc-100 group-hover:text-spotify transition truncate">${escapeHtml(item.title)}</p>
+                        <p class="text-xs text-zinc-400 truncate">${escapeHtml(item.artist)}</p>
+                    </div>
+                    <i class="ph ph-arrow-up-right text-zinc-500 group-hover:text-spotify text-sm shrink-0"></i>
+                </a>
+            `).join("");
+        }
+
+        function renderIdleState(message) {
+            state.isIdleState = true;
+            state.currentTrackKey = null;
+            state.isPlayingNow = false;
+            state.parsedLrc = [];
+            state.plainLyrics = "";
+
+            const liveBadge = byId("status-badge-live");
+            const recentBadge = byId("status-badge-recent");
+            if (liveBadge) {
+                liveBadge.classList.add("hidden");
+                liveBadge.classList.remove("inline-flex");
+            }
+            if (recentBadge) {
+                recentBadge.classList.remove("hidden");
+                recentBadge.classList.add("inline-flex");
+            }
+
+            const lastPlayed = byId("last-played-time");
+            if (lastPlayed) lastPlayed.textContent = "En attente";
+
+            const titleEl = byId("track-title");
+            const artistEl = byId("track-artist");
+            const albumSpan = byId("track-album")?.querySelector("span");
+            if (titleEl) titleEl.textContent = message;
+            if (artistEl) artistEl.textContent = "Lancez un morceau sur Spotify";
+            if (albumSpan) albumSpan.textContent = "Aucune écoute détectée sur ListenBrainz";
+
+            const elapsedEl = byId("time-elapsed");
+            const durationEl = byId("time-duration");
+            const fillEl = byId("progress-bar-fill");
+            if (elapsedEl) elapsedEl.textContent = "0:00";
+            if (durationEl) durationEl.textContent = "0:00";
+            if (fillEl) fillEl.style.width = "0%";
+
+            const lyricsContainer = byId("lyrics-container");
+            if (lyricsContainer) {
+                lyricsContainer.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center text-zinc-400 gap-3 px-4">
+                        <i class="ph ph-headphones text-4xl text-zinc-600"></i>
+                        <p class="text-base font-semibold text-zinc-300">${escapeHtml(message)}</p>
+                        <p class="text-xs font-normal text-zinc-500 max-w-sm">Vérifiez que votre compte Spotify est bien relié à ListenBrainz puis lancez une lecture.</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function applyTrackData(track, demoFallbackLrc = null) {
+            if (!track) {
+                renderIdleState("Aucune écoute trouvée pour ce profil ListenBrainz");
+                return;
+            }
+
+            hidePlayerBanner();
+            state.isIdleState = false;
+            state.isPlayingNow = Boolean(track.isPlayingNow);
+            state.trackDurationMs = track.durationMs || 0;
+
+            const isNewTrack = track.trackKey !== state.currentTrackKey;
+            if (isNewTrack || state.isPlayingNow) {
+                state.lastKnownProgressMs = track.progressMs || 0;
+                state.lastProgressSyncMs = Date.now();
+            }
+
+            const liveBadge = byId("status-badge-live");
+            const recentBadge = byId("status-badge-recent");
+            const lastPlayed = byId("last-played-time");
+            const syncStatusLabel = byId("sync-status-label");
+
+            if (state.isPlayingNow) {
+                if (liveBadge) {
+                    liveBadge.classList.remove("hidden");
+                    liveBadge.classList.add("inline-flex");
+                }
+                if (recentBadge) {
+                    recentBadge.classList.add("hidden");
+                    recentBadge.classList.remove("inline-flex");
+                }
+                if (syncStatusLabel) {
+                    syncStatusLabel.textContent = state.isDemo ? "Démo en direct" : "En cours sur ListenBrainz";
+                }
+            } else {
+                if (liveBadge) {
+                    liveBadge.classList.add("hidden");
+                    liveBadge.classList.remove("inline-flex");
+                }
+                if (recentBadge) {
+                    recentBadge.classList.remove("hidden");
+                    recentBadge.classList.add("inline-flex");
+                }
+                if (lastPlayed) lastPlayed.textContent = "Dernière écoute";
+                if (syncStatusLabel) syncStatusLabel.textContent = "Dernière écoute enregistrée";
+            }
+
+            const durationEl = byId("time-duration");
+            if (durationEl) {
+                durationEl.textContent = state.trackDurationMs > 0 ? formatSeconds(state.trackDurationMs / 1000) : "--:--";
+            }
+
+            if (isNewTrack) {
+                state.currentTrackKey = track.trackKey;
+                state.syncOffsetSec = 0;
+                updateOffsetDisplay();
+
+                const titleEl = byId("track-title");
+                const artistEl = byId("track-artist");
+                const albumSpan = byId("track-album")?.querySelector("span");
+                const spotifyLink = byId("track-spotify-link");
+                const artworkEl = byId("track-artwork");
+                const bgEl = byId("dynamic-bg");
+
+                if (titleEl) titleEl.textContent = track.title;
+                if (artistEl) artistEl.textContent = track.artist;
+                if (albumSpan) albumSpan.textContent = track.album;
+                if (spotifyLink) spotifyLink.href = track.spotifyUrl;
+                if (artworkEl) artworkEl.src = track.artwork;
+                if (bgEl) bgEl.style.backgroundImage = `url('${track.artwork}')`;
+
+                pushToSessionHistory(track);
+
+                const badge = byId("lyrics-type-badge");
+                const container = byId("lyrics-container");
+                if (badge) badge.textContent = "Recherche...";
+                if (container) {
+                    container.innerHTML = `
+                        <div class="h-full flex flex-col items-center justify-center text-center text-zinc-400 gap-3">
+                            <i class="ph ph-spinner-gap animate-spin text-3xl text-spotify"></i>
+                            <p class="text-sm font-normal">Recherche des paroles pour <strong class="text-white">${escapeHtml(track.title)}</strong>...</p>
+                        </div>
+                    `;
+                }
+
+                let lyricsData = await fetchLyricsForTrack(track.artist, track.title, track.album, state.trackDurationMs / 1000);
+                if (!lyricsData && demoFallbackLrc) {
+                    lyricsData = {
+                        syncedLyrics: demoFallbackLrc,
+                        plainLyrics: null,
+                        source: "LRCLIB (Démo)"
+                    };
+                }
+
+                if (state.currentTrackKey === track.trackKey) {
+                    renderLyricsView(lyricsData);
+                }
+            }
+
+            updatePlaybackAndLyrics(false);
+        }
+
+        function getDisplayElapsedSec() {
+            if (state.isIdleState) return 0;
+            let elapsedMs = state.lastKnownProgressMs;
+            if (state.isPlayingNow && state.lastProgressSyncMs > 0) {
+                elapsedMs += Date.now() - state.lastProgressSyncMs;
+            }
+            if (state.trackDurationMs > 0) {
+                elapsedMs = Math.min(elapsedMs, state.trackDurationMs);
+            }
+            return Math.max(0, elapsedMs / 1000);
+        }
+
+        function getInterpolatedProgressSec() {
+            return Math.max(0, getDisplayElapsedSec() + state.syncOffsetSec);
+        }
+
+        function updatePlaybackAndLyrics(forceScroll = false) {
+            if (state.isIdleState) return;
+
+            const displaySec = getDisplayElapsedSec();
+            const elapsedEl = byId("time-elapsed");
+            const fillEl = byId("progress-bar-fill");
+            if (elapsedEl) elapsedEl.textContent = formatSeconds(displaySec);
+
+            if (state.trackDurationMs > 0) {
+                const pct = Math.min(100, (displaySec / (state.trackDurationMs / 1000)) * 100);
+                if (fillEl) fillEl.style.width = `${pct}%`;
+
+                if (state.isDemo && displaySec >= state.trackDurationMs / 1000 - 0.5) {
+                    nextDemoTrack();
+                    return;
+                }
+            } else if (fillEl) {
+                const cyclePct = state.isPlayingNow ? ((displaySec % 180) / 180) * 100 : 100;
+                fillEl.style.width = `${cyclePct}%`;
+            }
+
+            if (state.parsedLrc.length === 0) return;
+
+            const lyricSec = getInterpolatedProgressSec();
+            let newActiveIdx = -1;
+            for (let i = 0; i < state.parsedLrc.length; i++) {
+                if (lyricSec >= state.parsedLrc[i].time) {
+                    newActiveIdx = i;
+                } else {
+                    break;
+                }
+            }
+
+            const container = byId("lyrics-container");
+            if (!container) return;
+
+            const indexChanged = newActiveIdx !== state.activeLineIndex;
+            if (indexChanged) {
+                state.activeLineIndex = newActiveIdx;
+                const lineElements = container.querySelectorAll(".lyric-line");
+                lineElements.forEach((el, idx) => {
+                    el.classList.remove("active", "past", "future");
+                    if (idx < newActiveIdx) {
+                        el.classList.add("past");
+                    } else if (idx === newActiveIdx) {
+                        el.classList.add("active");
+                    } else {
+                        el.classList.add("future");
+                    }
+                });
+            }
+
+            if ((indexChanged || forceScroll) && state.autoScroll && !state.userManuallyScrolled && newActiveIdx >= 0) {
+                const activeEl = container.querySelectorAll(".lyric-line")[newActiveIdx];
+                if (activeEl) {
+                    const targetScrollTop = activeEl.offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2;
+                    container.scrollTo({
+                        top: Math.max(0, targetScrollTop),
+                        behavior: "smooth"
+                    });
+                }
+            }
+        }
+
+        // =========================================================================
+        // POLLING & CONTRÔLES DE SESSION
+        // =========================================================================
+        async function pollPlayback(isManual = false) {
+            const refreshIcon = byId("refresh-icon");
+            if (isManual && refreshIcon) refreshIcon.classList.add("animate-spin");
+
+            try {
+                if (state.isDemo) {
+                    const demo = DEMO_TRACKS[state.demoIndex % DEMO_TRACKS.length];
+                    await applyTrackData({
+                        trackKey: demo.id,
+                        isPlayingNow: true,
+                        title: demo.name,
+                        artist: demo.artist,
+                        album: demo.album,
+                        artwork: demo.artwork,
+                        spotifyUrl: demo.spotifyUrl,
+                        durationMs: demo.durationMs,
+                        progressMs: demo.initialProgressMs
+                    }, demo.fallbackLrc);
+                } else {
+                    const res = await fetchListenBrainzActivity(state.username);
+                    if (res.status === "ok") {
+                        await applyTrackData(res.track);
+                    } else if (res.status === "empty") {
+                        renderIdleState("Aucune écoute enregistrée sur ListenBrainz");
+                    } else if (res.status === "not_found" || res.status === "error") {
+                        showPlayerBanner(res.message);
+                    } else if (res.status === "rate_limited") {
+                        if (isManual) showToast(res.message, "info");
+                    }
+                }
+            } catch (err) {
+                console.error("Erreur réseau ListenBrainz:", err);
+                showPlayerBanner("Erreur réseau lors de la récupération de ListenBrainz. Vérifiez votre connexion Internet.");
+            } finally {
+                if (isManual && refreshIcon) {
+                    setTimeout(() => refreshIcon.classList.remove("animate-spin"), 400);
+                }
+            }
+        }
+
+        function stopPlayerSession() {
+            if (state.pollIntervalId) clearInterval(state.pollIntervalId);
+            if (state.clockIntervalId) clearInterval(state.clockIntervalId);
+            state.pollIntervalId = null;
+            state.clockIntervalId = null;
+        }
+
+        function startPlayerSession({ isDemo = false }) {
+            stopPlayerSession();
+            state.isDemo = isDemo;
+            state.currentTrackKey = null;
+            state.isIdleState = false;
+            hidePlayerBanner();
+
+            const loginView = byId("login-view");
+            const playerView = byId("player-view");
+            const headerControls = byId("header-controls");
+            const demoBanner = byId("demo-banner");
+            const userLabel = byId("connected-user-label");
+            const modalUser = byId("modal-username");
+            const modalMode = byId("modal-mode");
+
+            if (loginView) loginView.classList.add("hidden");
+            if (playerView) playerView.classList.remove("hidden");
+            if (headerControls) {
+                headerControls.classList.remove("hidden");
+                headerControls.classList.add("flex");
+            }
+
+            if (isDemo) {
+                if (demoBanner) demoBanner.classList.remove("hidden");
+                if (userLabel) userLabel.textContent = "Mode Démo";
+                if (modalUser) modalUser.textContent = "Session de Démonstration";
+                if (modalMode) modalMode.textContent = "Lecture simulée + Paroles LRC synchronisées";
+            } else {
+                if (demoBanner) demoBanner.classList.add("hidden");
+                if (userLabel) userLabel.textContent = state.username;
+                if (modalUser) modalUser.textContent = state.username;
+                if (modalMode) modalMode.textContent = `ListenBrainz API (actualisation ${POLL_INTERVAL_MS / 1000}s)`;
+            }
+
+            pollPlayback(false);
+
+            if (!isDemo) {
+                state.pollIntervalId = setInterval(() => pollPlayback(false), POLL_INTERVAL_MS);
+            }
+
+            state.clockIntervalId = setInterval(() => {
+                if (state.isPlayingNow || state.isDemo) {
+                    updatePlaybackAndLyrics(false);
+                }
+            }, 150);
+        }
+
+        // =========================================================================
+        // GESTIONNAIRES D'ACTIONS (COMPATIBLES ONCLICK INLINE + ADDEVENTLISTENER)
+        // =========================================================================
+        async function handleConnectSubmit(event) {
+            if (event && typeof event.preventDefault === "function") {
+                event.preventDefault();
+            }
+
+            const inputEl = byId("input-username");
+            const rawVal = inputEl ? inputEl.value.trim() : "";
+            if (!rawVal) {
+                showLoginError("Veuillez saisir votre pseudo ListenBrainz.");
+                return;
+            }
+
+            hideLoginError();
+            const submitBtn = byId("btn-submit-login");
+            const originalHtml = submitBtn ? submitBtn.innerHTML : "";
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = `<i class="ph ph-spinner-gap animate-spin text-xl"></i><span>Connexion en cours...</span>`;
+            }
+
+            try {
+                const check = await fetchListenBrainzActivity(rawVal);
+                if (check.status === "not_found" || check.status === "error") {
+                    throw new Error(check.message);
+                }
+
+                state.username = rawVal;
+                try {
+                    localStorage.setItem("listenbrainz_username", rawVal);
+                } catch (storageErr) {
+                    console.warn("localStorage indisponible:", storageErr);
+                }
+
+                showToast(`Connecté à ListenBrainz (${rawVal})`, "success");
+                startPlayerSession({ isDemo: false });
+            } catch (err) {
+                showLoginError(err.message || "Impossible de joindre ListenBrainz. Vérifiez votre pseudo et votre réseau.");
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = originalHtml;
+                }
+            }
+        }
+
+        function startDemoMode() {
+            hideLoginError();
+            showToast("Mode Démo activé !", "success");
+            startPlayerSession({ isDemo: true });
+        }
+
+        function nextDemoTrack() {
+            state.demoIndex = (state.demoIndex + 1) % DEMO_TRACKS.length;
+            state.currentTrackKey = null;
+            pollPlayback(false);
+        }
+
+        function handleManualRefresh() {
+            if (state.isDemo) {
+                nextDemoTrack();
+            } else {
+                pollPlayback(true);
+            }
+        }
+
+        function handleLogout() {
+            stopPlayerSession();
+            state.username = "";
+            state.isDemo = false;
+            state.currentTrackKey = null;
+
+            try {
+                localStorage.removeItem("listenbrainz_username");
+            } catch (storageErr) {
+                console.warn("localStorage indisponible:", storageErr);
+            }
+
+            const inputEl = byId("input-username");
+            if (inputEl) inputEl.value = "";
+
+            closeSettingsModal();
+            hidePlayerBanner();
+
+            const playerView = byId("player-view");
+            const headerControls = byId("header-controls");
+            const loginView = byId("login-view");
+
+            if (playerView) playerView.classList.add("hidden");
+            if (headerControls) headerControls.classList.add("hidden");
+            if (loginView) loginView.classList.remove("hidden");
+
+            showToast("Déconnecté", "info");
+        }
+
+        function switchAccount() {
+            closeSettingsModal();
+            stopPlayerSession();
+
+            const inputEl = byId("input-username");
+            if (inputEl) inputEl.value = state.username;
+
+            const playerView = byId("player-view");
+            const headerControls = byId("header-controls");
+            const loginView = byId("login-view");
+
+            if (playerView) playerView.classList.add("hidden");
+            if (headerControls) headerControls.classList.add("hidden");
+            if (loginView) loginView.classList.remove("hidden");
+        }
+
+        function toggleHelpBox() {
+            const box = byId("api-help-box");
+            if (box) box.classList.toggle("hidden");
+        }
+
+        function openSettingsModal() {
+            const modal = byId("settings-modal");
+            if (modal) modal.classList.remove("hidden");
+        }
+
+        function closeSettingsModal() {
+            const modal = byId("settings-modal");
+            if (modal) modal.classList.add("hidden");
+        }
+
+        function handleModalBackdropClick(event) {
+            if (event && event.target && event.target.id === "settings-modal") {
+                closeSettingsModal();
+            }
+        }
+
+        function updateOffsetDisplay() {
+            const el = byId("offset-display");
+            if (!el) return;
+            const sign = state.syncOffsetSec > 0 ? "+" : "";
+            el.textContent = `${sign}${state.syncOffsetSec.toFixed(1)}s`;
+        }
+
+        function adjustSyncOffset(delta) {
+            state.syncOffsetSec = Math.round((state.syncOffsetSec + delta) * 10) / 10;
+            updateOffsetDisplay();
+            updatePlaybackAndLyrics(true);
+        }
+
+        function resetSyncOffset() {
+            state.syncOffsetSec = 0;
+            updateOffsetDisplay();
+            updatePlaybackAndLyrics(true);
+            showToast("Décalage réinitialisé (0.0s)", "info");
+        }
+
+        function changeFontSize(delta) {
+            const fontSizes = [
+                "text-base sm:text-lg",
+                "text-xl sm:text-2xl",
+                "text-2xl sm:text-3xl",
+                "text-3xl sm:text-4xl"
+            ];
+            const nextLevel = state.fontSizeLevel + delta;
+            if (nextLevel < 0 || nextLevel >= fontSizes.length) return;
+            state.fontSizeLevel = nextLevel;
+
+            const container = byId("lyrics-container");
+            if (!container) return;
+            container.classList.remove("text-base", "sm:text-lg", "text-xl", "sm:text-2xl", "text-2xl", "sm:text-3xl", "text-3xl", "sm:text-4xl");
+            fontSizes[state.fontSizeLevel].split(" ").forEach(cls => container.classList.add(cls));
+        }
+
+        function updateAutoScrollButtonUI() {
+            const btn = byId("btn-toggle-autoscroll");
+            const label = byId("recenter-label");
+            if (!btn || !label) return;
+
+            if (state.autoScroll && !state.userManuallyScrolled) {
+                btn.className = "p-2 rounded-xl bg-spotify/20 border border-spotify/40 text-spotify transition flex items-center gap-1";
+                label.classList.add("hidden");
+            } else {
+                btn.className = "px-2.5 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 transition flex items-center gap-1";
+                label.classList.remove("hidden");
+            }
+        }
+
+        function toggleAutoScroll() {
+            if (state.userManuallyScrolled) {
+                state.autoScroll = true;
+                state.userManuallyScrolled = false;
+                updateAutoScrollButtonUI();
+                updatePlaybackAndLyrics(true);
+                showToast("Paroles recentrées et défilement actif", "info");
+                return;
+            }
+            state.autoScroll = !state.autoScroll;
+            updateAutoScrollButtonUI();
+            if (state.autoScroll) {
+                updatePlaybackAndLyrics(true);
+                showToast("Défilement automatique activé", "info");
+            } else {
+                showToast("Défilement automatique désactivé", "info");
+            }
+        }
+
+        function copyLyricsToClipboard() {
+            if (!state.plainLyrics) {
+                showToast("Aucune parole à copier", "error");
+                return;
+            }
+            const titleText = byId("track-title")?.textContent || "";
+            const artistText = byId("track-artist")?.textContent || "";
+            const fullText = `${titleText} - ${artistText}\n\n${state.plainLyrics}`;
+
+            const textarea = document.createElement("textarea");
+            textarea.value = fullText;
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand("copy");
+                showToast("Paroles copiées dans le presse-papiers !", "success");
+            } catch (err) {
+                showToast("Impossible de copier les paroles", "error");
+            }
+            document.body.removeChild(textarea);
+        }
+
+        // =========================================================================
+        // INITIALISATION AU CHARGEMENT DE LA PAGE
+        // =========================================================================
+        function initApp() {
+            const lyricsContainer = byId("lyrics-container");
+            if (lyricsContainer) {
+                lyricsContainer.addEventListener("wheel", () => {
+                    if (state.parsedLrc.length > 0) {
+                        state.userManuallyScrolled = true;
+                        updateAutoScrollButtonUI();
+                    }
+                }, { passive: true });
+
+                lyricsContainer.addEventListener("touchmove", () => {
+                    if (state.parsedLrc.length > 0) {
+                        state.userManuallyScrolled = true;
+                        updateAutoScrollButtonUI();
+                    }
+                }, { passive: true });
+            }
+
+            let savedUsername = "";
+            try {
+                savedUsername = (localStorage.getItem("listenbrainz_username") || "").trim();
+            } catch (e) {
+                savedUsername = "";
+            }
+
+            if (savedUsername) {
+                state.username = savedUsername;
+                const inputEl = byId("input-username");
+                if (inputEl) inputEl.value = savedUsername;
+                startPlayerSession({ isDemo: false });
+            }
+        }
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", initApp);
+        } else {
+            initApp();
+        }
+    </script>
+</body>
+</html>
